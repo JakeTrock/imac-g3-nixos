@@ -1,5 +1,5 @@
 {
-  description = "NixOS PowerPC 32-bit (ppc32) port & dual-boot harness for iMac G3 DV";
+  description = "NixOS 25.11 (ppc32) + Firefox 140 ESR port and dual-boot installer for Apple iMac G3 DV";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/b6018f87da91d19d0ab4cf979885689b469cdd41";
@@ -493,14 +493,14 @@
               nixpkgs.overlays = [ ppc32Overlay ];
               networking.hostName = "imac-g3-installer";
               environment.etc."install-dualboot.sh" = {
-                source = ./harness/install-dualboot.sh;
+                source = ./install/install-dualboot.sh;
                 mode = "0755";
               };
             })
           ] ++ extraModules;
         };
 
-      mkBundle = { buildSystem, targetCfg, installerCfg, name ? "imac-g3-harness-bundle" }:
+      mkBundle = { buildSystem, targetCfg, installerCfg, name ? "imac-g3-install-bundle" }:
         let
           nativePkgs = nixpkgs.legacyPackages.${buildSystem};
           crossPkgs = import nixpkgs {
@@ -532,15 +532,15 @@
 
           KPARAMS="${toString installerCfg.config.boot.kernelParams}"
           echo "init=${installerTop}/init $KPARAMS" > $out/netboot/cmdline.txt
-          echo "init=${installerTop}/init $KPARAMS imac.liveurl=http://10.0.2.2:18080/live-store.squashfs imac.loghost=10.0.2.2:6666" > $out/netboot/qemu-cmdline.txt
+          echo "init=${installerTop}/init $KPARAMS imac.liveurl=http://10.0.2.2:18080/live-store.squashfs" > $out/netboot/boot-media-cmdline.txt
 
           cat > $out/netboot/grub.cfg <<EOF
 set timeout=1
 set default=0
 
-menuentry "NixOS PowerPC Live Network Installer" {
+menuentry "NixOS PowerPC Live Installer" {
   echo "Loading NixOS PowerPC Live Installer kernel..."
-  linux (\$root)/grub/vmlinux init=${installerTop}/init $KPARAMS imac.liveurl=http://10.0.2.2:18080/live-store.squashfs imac.loghost=10.0.2.2:6666
+  linux (\$root)/grub/vmlinux init=${installerTop}/init $KPARAMS
   echo "Loading NixOS PowerPC Live Installer initrd..."
   initrd (\$root)/grub/initrd
 }
@@ -583,7 +583,7 @@ EOF
           hattrib -t tbxi -c chrp ":System:Library:CoreServices:BootX"
           hattrib -b ":System:Library:CoreServices"
           hcopy -r "$out/netboot/pmac-boot.elf" ":grub:pmac-boot.elf"
-          hcopy -r "$out/netboot/qemu-cmdline.txt" ":grub:cmdline.txt"
+          hcopy -r "$out/netboot/boot-media-cmdline.txt" ":grub:cmdline.txt"
           hcopy -r "$out/netboot/grub.elf" ":grub:grub.elf"
           hcopy -r "$out/netboot/grub.cfg" ":grub:grub.cfg"
           hcopy -r "$out/netboot/vmlinux" ":grub:vmlinux"
@@ -625,8 +625,8 @@ EOF
           pmac-boot-elf = crossPkgs.pmac-boot-elf;
           firefox-esr-ppc32 = crossPkgs.firefox-esr-ppc32;
 
-          # Local Stage 1 & Stage 2 bundle (embeds local harness/ssh/id_ed25519.pub if present)
-          harness-bundle = mkBundle {
+          # Boot + HTTP install bundle (embeds local ./ssh_authorized_keys if present)
+          install-bundle = mkBundle {
             inherit buildSystem targetCfg installerCfg;
           };
 

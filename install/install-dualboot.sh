@@ -2,8 +2,7 @@
 set -eu
 
 DISK="/dev/sda"
-SERVER="http://10.0.2.2:18080"
-LOGHOST=""
+SERVER="http://169.254.73.1:18080"
 REPLACE_PART=""
 BOOT_SECTORS=""
 
@@ -11,7 +10,6 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --disk) DISK="$2"; shift 2 ;;
     --server) SERVER="$2"; shift 2 ;;
-    --loghost) LOGHOST="$2"; shift 2 ;;
     --replace-part) REPLACE_PART="$2"; shift 2 ;;
     --boot-sectors) BOOT_SECTORS="$2"; shift 2 ;;
     *) echo "Unknown argument: $1" >&2; exit 1 ;;
@@ -137,7 +135,6 @@ CHROOT_BIN="$(command -v chroot)"
 HOME=/tmp \
 PATH="$TOPLEVEL/sw/bin:$TOPLEVEL/sw/sbin" \
 APPLE_BOOTSTRAP_DEV="$BOOT_PART" \
-IMAC_LOGHOST="$LOGHOST" \
   "$CHROOT_BIN" /mnt "$TOPLEVEL/bin/switch-to-configuration" boot
 
 sync

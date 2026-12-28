@@ -1,133 +1,91 @@
 # imac-g3-nixos
 
-Reproducible **NixOS 25.11 (`powerpc-unknown-linux-gnu`, Linux 6.12.93)** + **Firefox 140.12.0esr** port, QEMU `mac99` rehearsal harness, and non-destructive Apple Partition Map dual-boot installer for New World PowerPC Macs (built and hardware-verified on a 2000 400 MHz slot-loading **iMac G3 DV `PowerMac2,1`**, 512 MB PC100 SDRAM, 8 MB ATI Rage 128 RL AGP, Apple Screamer audio).
+This repository cross-compiles and installs NixOS 25.11 (`powerpc-unknown-linux-gnu`, Linux 6.12.93) with Firefox 140 ESR, IceWM, and ATI Rage 128 EXA 2D acceleration on New World 32-bit PowerPC Macs such as the 400 MHz slot-loading iMac G3 DV (`PowerMac2,1`). It ships a freestanding 11 KB IEEE-1275 Open Firmware bootloader (`modules/pmac-boot.c`) that loads Linux directly from a 128 MiB HFS `Apple_Bootstrap` partition and automatically falls back to Mac OS if any boot file is missing. Included patches fix 32-bit big-endian bugs across Linux `prom_init.c`, Gecko layout, SpiderMonkey's Nunbox garbage collector, Skia/SWGL X11 byte order, and the `xf86-video-r128` hardware DAC palette while tuning `libxul.so` (`-mcpu=750`, ThinLTO) and LZO `zram` for 512 MB of PC100 SDRAM. The live installer boots into RAM over Open Firmware Ethernet, USB, or CD-R and installs alongside existing Mac OS 9 and Mac OS X partitions without overwriting them.
 
-## What Is Included
+<p>
+  <img src="assets/imac-g3-firefox.jpg" width="440" alt="NixOS 25.11 and Firefox 140.12.0esr running on a 400 MHz Blueberry iMac G3 DV" />
+</p>
 
-| Path | Purpose |
-| --- | --- |
-| `flake.nix` / `flake.lock` | Pin of `nixos-25.11` cross-compiling `powerpc-unknown-linux-gnu` from `aarch64-linux` (Apple Silicon Docker) or `x86_64-linux`, including `-mcpu=750` ThinLTO Firefox 140 ESR |
-| `modules/pmac-boot.c` | 11 KB freestanding IEEE-1275 Open Firmware ELF32 loader blessed as `tbxi` on HFS `Apple_Bootstrap`; automatically falls back to Mac OS (`\grub\fallback.txt`) if any Linux boot file is missing |
-| `modules/imac-g3-hardware.nix` | `pmac32` Linux 6.12.93 config (`aty128fb`, `pata_macio`, `sungem`/`bmac`, `snd-powermac`), global `MemoryDenyWriteExecute=no` for ppc32 BSS-PLT, 512 MiB LZO `zram`, dual-mode NTP + HTTP `/__time` RTC sync, and dynamic SSH key bootstrap |
-| `modules/desktop-browser.nix` | Xorg on `tty7` with patched ATI Rage 128 EXA 2D acceleration + 64-bit G3 FPU uploads, IceWM, Screamer ALSA mixer init, 2 GiB backing swapfile, and Firefox 140 ESR |
-| `modules/apple-bootstrap.nix` | Formats and `tbxi`-blesses the 128 MiB HFS `Apple_Bootstrap` partition on every `switch-to-configuration` |
-| `modules/live-installer.nix` | 512 MB-RAM-safe Stage 1 network/USB/CD live installer (`23 MB vmlinux` + `10 MB initrd` + HTTP/local `live-store.squashfs`) |
-| `patches/ppc32-prom-bootargs-phandle.patch` | Fixes Linux 6.12 signed `(long)prom.chosen > 0` bug on Apple BootROM (`0xff8xxxxx` phandles) that caused `DEFAULT CATCH!, code=300` |
-| `patches/firefox-140-bigendian-skia-swgl.patch` | Fixes 32-bit big-endian Gecko `FrameProperties::ReinterpretHelper`, SpiderMonkey `NativeObject::addressOfFixedSlotPrivatePtr` Nunbox offset, Skia X11 ARGB/BGRA byte order, WebRender SWGL swizzles, and PowerPC SVR4 `xptcall` |
-| `patches/firefox-140-ppc32-rust-atomics.patch` | Replaces 64-bit hardware atomics (`AtomicU64`) in WebRender / `wgpu` crates for 32-bit PowerPC |
-| `patches/xf86-video-r128-ppc32-novbios-fbdev.patch` | Skips x86 VBIOS probe on PowerMac, initializes the 256-entry `DIRECTCOLOR` hardware DAC LUT under `UseFBDev`, and enables Rage 128 EXA 2D blits (43× fills, 17.5× scrolls) |
-| `harness/` | `setup-builder.sh`, `fetch-artifacts.sh`, `e2e-qemu-sweep.sh`, `netboot-server.py`, `install-dualboot.sh`, `http-proxy.py`, `deploy-live.sh` |
+## Build
 
-## Hardware Compatibility
+Either download the prebuilt `ppc32` artifacts from [Releases](../../releases) (skipping compilation):
 
-- **Tested on hardware:** Slot-loading iMac G3 DV / Indigo / Graphite / Snow (`PowerMac2,1` / `PowerMac4,1`, Open Firmware 3.x, 350–700 MHz PowerPC 750 / 750CXe, ATI Rage 128 VR/Pro/Ultra, `sungem` or `bmac` Ethernet, 256 MB–1 GB PC100 SDRAM; 512 MB+ recommended for Firefox 140 ESR).
-- **Other New World PowerMacs:** Power Mac G3 (Blue & White), Power Mac G4 (PCI/AGP), Cube, and iBook G3 with ATI Rage 128 work with the same kernel and Xorg driver (for Radeon GPUs, switch `Driver "r128"` to `"fbdev"` or `"radeon"` in `modules/desktop-browser.nix`).
-- **Original 1999 AirPort card note:** The Lucent/Agere Hermes I card (`mac-io/radio@30000`) lacks AES hardware for WPA2-CCMP; use wired Ethernet, a pocket Ethernet-to-Wi-Fi bridge, or a `mac80211` USB nano adapter.
+```bash
+mkdir -p artifacts/netboot artifacts/http
+gh release download v25.11-g3.1 --dir artifacts
+(cd artifacts && shasum -a 256 -c SHA256SUMS)
+mv artifacts/{pmac-boot.elf,grub.elf,vmlinux,initrd,cmdline.txt,grub.cfg} artifacts/netboot/
+mv artifacts/{live-store.squashfs,target-store.tar.zst,registration,toplevel} artifacts/http/
+gzip -dc artifacts/installer-boot.img.gz > artifacts/installer-boot.img
+```
+
+Or cross-build everything from source on Apple Silicon (`aarch64-linux`) or `x86_64-linux` via Docker (~60 min cold build; allocate >=12 GiB container RAM+swap for Firefox ThinLTO):
+
+```bash
+cp ~/.ssh/id_ed25519.pub ./ssh_authorized_keys
+
+docker volume create imac-nix-store
+docker run -d --privileged --name imac-nix-builder \
+  -v imac-nix-store:/nix -v "$PWD:/work" -w /work \
+  nixos/nix:latest sleep infinity
+
+docker exec imac-nix-builder sh -c '
+  printf "experimental-features = nix-command flakes\nsandbox = false\n" >> /etc/nix/nix.conf
+  ARCH=$(uname -m | sed "s/arm64/aarch64/")-linux
+  OUT=$(nix build --no-link --print-out-paths -L "path:/work#packages.${ARCH}.install-bundle")
+  mkdir -p /work/artifacts && cp -rL "$OUT"/* /work/artifacts/ && chmod -R u+w /work/artifacts
+'
+```
+
+## Install
+
+### 1. Boot the Live Installer (Direct Ethernet, No CD/DVD Required)
+
+Connect an Ethernet cable between your host machine (`en10` / `eth0`) and the iMac G3, stage your SSH public key, and serve BOOTP/TFTP + HTTP:
+
+```bash
+cp ~/.ssh/id_ed25519.pub artifacts/http/authorized_keys
+
+mkdir -p tftp/grub
+cp artifacts/netboot/{pmac-boot.elf,grub.elf,vmlinux,initrd} tftp/
+printf '%s imac.ip=169.254.73.2/16 imac.liveurl=http://169.254.73.1:18080/live-store.squashfs\n' \
+  "$(cat artifacts/netboot/cmdline.txt)" > tftp/grub/cmdline.txt
+cp tftp/{vmlinux,initrd} tftp/grub/
+
+# Terminal 1: HTTP store server
+python3 -m http.server 18080 --bind 0.0.0.0 --directory artifacts/http
+
+# Terminal 2: Open Firmware BOOTP + TFTP server (replace en10 with your Ethernet interface)
+sudo IMAC_IFACE=en10 IMAC_TFTP_ROOT="$PWD/tftp" ./install/netboot-server.py
+```
+
+Power on the iMac G3 holding **Cmd + Option + O + F** and boot the live installer from Open Firmware:
+
+```forth
+boot enet:169.254.73.1,pmac-boot.elf,169.254.73.2
+```
+
+*(USB / CD-R alternative: write `artifacts/installer-boot.img` to a USB drive or CD-R and copy your `authorized_keys` into `:grub:authorized_keys` on its HFS partition, then hold **Option** at the startup chime.)*
+
+### 2. Partition & Install Dual-Boot NixOS
+
+Once NixOS Stage 2 comes up (~45s), SSH in, verify free Apple Partition Map space (`>= 4 GiB` `Apple_Free` after your Mac OS partitions), and run the installer:
+
+```bash
+ssh root@169.254.73.2
+parted -s /dev/sda unit MiB print free
+/etc/install-dualboot.sh --disk /dev/sda --server http://169.254.73.1:18080
+```
+
+Bless the newly created `Apple_Bootstrap` partition (`BOOT_PART_NUM` printed by the installer, e.g. `9`) in Open Firmware—or hold **Option** at chime to switch between NixOS, Mac OS X, and Mac OS 9:
+
+```forth
+setenv boot-device hd:9,\\:tbxi
+reset-all
+```
+
+If the iMac stays tethered directly to your host computer over Ethernet rather than a LAN router, run `python3 ./install/http-proxy.py` on the host so Firefox ESR and `imac-clock-sync` reach the internet over `169.254.73.1:8888`.
 
 ---
 
-## Path A: Quickstart Using Prebuilt Release Artifacts (No Cross-Compile)
-
-The [Releases](../../releases) page ships prebuilt `powerpc-unknown-linux-gnu` artifacts with **zero baked-in SSH keys**. Your own `harness/ssh/id_ed25519.pub` is injected automatically at boot (`imac.liveurl=` / `:grub:authorized_keys`) and persisted to `/root/.ssh/authorized_keys` during installation.
-
-### 1. Download & verify prebuilt artifacts
-
-```bash
-./harness/fetch-artifacts.sh v25.11-g3.1
-```
-
-This generates a local SSH keypair at `harness/ssh/id_ed25519` (if not already present), verifies `SHA256SUMS`, unpacks the boot/HTTP bundle into `harness/run/bundle/`, and stages your public key at `harness/run/bundle/http/authorized_keys`.
-
-### 2. Rehearse in QEMU (`mac99`, 512 MB RAM)
-
-Requires `qemu-system-ppc` (e.g. `brew install qemu`) and Docker (used once to format a synthetic HFS/HFS+ Mac OS test disk):
-
-```bash
-./harness/setup-builder.sh
-./harness/e2e-qemu-sweep.sh --prebuilt
-```
-
-### 3. Boot & Dual-Boot Install on a Physical iMac G3 (Direct Ethernet, Zero CD/DVD)
-
-1. Connect an Ethernet cable directly between your host computer and the iMac G3 (auto-MDIX on any modern Mac/USB-Ethernet adapter handles straight-through cables).
-2. Identify your Ethernet interface (e.g. `en10` on macOS or `eth0` on Linux) and prepare the TFTP + HTTP directories:
-   ```bash
-   BUNDLE="$PWD/harness/run/bundle"
-   mkdir -p harness/run/physical/tftp
-   cp "$BUNDLE"/netboot/{pmac-boot.elf,grub.elf,vmlinux,initrd} harness/run/physical/tftp/
-   printf '%s imac.ip=169.254.73.2/16 imac.liveurl=http://169.254.73.1:18080/live-store.squashfs\n' \
-     "$(cat "$BUNDLE/netboot/cmdline.txt")" > harness/run/physical/tftp/cmdline.txt
-   mkdir -p harness/run/physical/tftp/grub
-   cp harness/run/physical/tftp/{cmdline.txt,vmlinux,initrd} harness/run/physical/tftp/grub/
-   ```
-3. Start the HTTP artifact server and BOOTP+TFTP server on your host:
-   ```bash
-   # Terminal 1: serve live-store.squashfs, target-store.tar.zst, and your authorized_keys
-   python3 -m http.server 18080 --bind 0.0.0.0 --directory "$BUNDLE/http"
-
-   # Terminal 2: answer Open Firmware BOOTP + TFTP on 169.254.73.1 -> 169.254.73.2
-   sudo IMAC_IFACE=en10 ./harness/netboot-server.py
-   ```
-4. Power on the iMac G3 while holding **Cmd + Option + O + F** to enter Open Firmware (`0 >`), then netboot the live installer:
-   ```forth
-   boot enet:169.254.73.1,pmac-boot.elf,169.254.73.2
-   ```
-5. Once NixOS Stage 2 finishes booting (~45s), SSH into the live installer and inspect your Apple Partition Map:
-   ```bash
-   ssh -i harness/ssh/id_ed25519 root@169.254.73.2
-   parted -s /dev/sda unit MiB print free
-   ```
-   Back up your NVRAM and APM header before touching partitions, then install into trailing `Apple_Free` space (>= 4 GiB free; preserves existing Mac OS 9 / OS X partitions intact):
-   ```bash
-   /etc/install-dualboot.sh --disk /dev/sda --server http://169.254.73.1:18080
-   ```
-   *(To replace a specific scratch partition instead of using trailing free space, pass `--replace-part <N> --boot-sectors <STARTs:ENDs>`.)*
-6. Bless the new `Apple_Bootstrap` partition in Open Firmware (replace `9` with the `BOOT_PART_NUM` printed by `install-dualboot.sh`) or hold **Option** at chime to pick between NixOS, Mac OS X, and Mac OS 9:
-   ```forth
-   setenv boot-device hd:9,\\:tbxi
-   reset-all
-   ```
-
-*(USB / CD alternative: `dd` `harness/run/bundle/installer-boot.img` onto a USB flash drive or burn it to CD-R; drop your `authorized_keys` into `:grub:authorized_keys` on the HFS partition if installing offline.)*
-
-### 4. Optional Host HTTP/HTTPS + Time Proxy (Direct Ethernet Cable)
-
-If the iMac is plugged into a normal LAN router, DHCP, DNS, NTP, and HTTPS work directly. If it is tethered directly to your Mac/PC via link-local Ethernet (`169.254.73.2`), run the zero-sudo proxy on your host so Firefox ESR and `imac-clock-sync` reach the internet automatically:
-
-```bash
-python3 ./harness/http-proxy.py
-```
-
----
-
-## Path B: Cross-Build Everything from Source (`flake.nix`)
-
-Works on **Apple Silicon macOS / ARM64 Linux (`aarch64-linux`)** and **x86_64 Linux / WSL2 / Intel macOS (`x86_64-linux`)** via Docker. Expect ~45–90 minutes on a cold Nix store (Linux 6.12.93 + GTK3 + Xorg + Firefox 140.12.0esr cross-compile) and <30 seconds for incremental rebuilds.
-
-```bash
-# 1. Generate harness/ssh/id_ed25519 and start the imac-nix-builder container + /nix volume + swap
-./harness/setup-builder.sh
-
-# 2. Build the full netboot + USB/CD + target SSD bundle (use x86_64-linux on x86 hosts)
-docker exec imac-nix-builder nix build -L "path:/work#packages.aarch64-linux.harness-bundle"
-
-# 3. Run the 4-phase automated QEMU mac99 dual-boot verification sweep
-./harness/e2e-qemu-sweep.sh
-
-# 4. Push live NixOS configuration changes over SSH to a running iMac G3
-./harness/deploy-live.sh root@169.254.73.2
-```
-
-### Common Customizations
-
-Edit `flake.nix` or add a module inside `mkImacSystem`:
-
-- `imac.desktop.user` — unprivileged X11/Firefox desktop user (default `"nixos"`).
-- `imac.desktop.startupUrl` — initial URL opened by Firefox ESR (default `"https://www.webhamster.com/"`, or write a URL to `~/.startup-url` at runtime).
-- `imac.sshAuthorizedKeys` — list of root SSH public keys (defaults to `harness/ssh/id_ed25519.pub` when building via `path:/work#...`).
-
-## Recovery Cheat Sheet
-
-- **Boot picker:** Hold **Option (`Alt`)** immediately after the startup chime to choose NixOS, Mac OS X, or Mac OS 9 graphically.
-- **Open Firmware prompt:** Hold **Cmd + Option + O + F** at chime (`setenv boot-device hd:<MACOS_PART>,\\:tbxi` then `mac-boot` to return Mac OS as default).
-- **Reset PRAM:** Hold **Cmd + Option + P + R** through two chimes.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for QEMU `mac99` virtualized rehearsals, live SSH store streaming, and patch notes.

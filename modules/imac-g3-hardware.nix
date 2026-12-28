@@ -4,8 +4,8 @@
   options.imac.sshAuthorizedKeys = lib.mkOption {
     type = lib.types.listOf lib.types.str;
     default =
-      if builtins.pathExists ../harness/ssh/id_ed25519.pub then
-        [ (lib.strings.trim (builtins.readFile ../harness/ssh/id_ed25519.pub)) ]
+      if builtins.pathExists ../ssh_authorized_keys then
+        lib.filter (k: k != "") (map lib.strings.trim (lib.splitString "\n" (builtins.readFile ../ssh_authorized_keys)))
       else
         [ ];
     description = "SSH public keys authorized for root (additional keys can be injected at runtime via imac.sshkeyurl= or :grub:authorized_keys).";
@@ -276,7 +276,7 @@
     interface eth0
     fallback static_linklocal
   '';
-  # shortcut: firewall off during LAN bring-up harness, enable nftables/allowedTCPPorts after physical install
+  # shortcut: firewall off for SSH/installer access on trusted local Ethernet, enable nftables on untrusted networks
   networking.firewall.enable = false;
 
   services.openssh = {
@@ -340,62 +340,6 @@
       chmod 0600 /root/.ssh/authorized_keys
     '';
     serviceConfig.Type = "oneshot";
-  };
-
-  # Stream kernel logs over UDP netconsole to the harness host once Ethernet gets DHCP
-  systemd.services.imac-netconsole = {
-    description = "Dynamic UDP netconsole telemetry to harness host";
-    wantedBy = [ "multi-user.target" ];
-    after = [ "network-online.target" ];
-    wants = [ "network-online.target" ];
-    path = with pkgs; [ iproute2 iputils coreutils gnugrep gnused gawk util-linux ];
-    script = ''
-      set -eu
-      LOGHOST=""
-      for arg in $(cat /proc/cmdline); do
-        case "$arg" in
-          imac.loghost=*) LOGHOST="''${arg#imac.loghost=}" ;;
-        esac
-      done
-      if [ -z "$LOGHOST" ]; then
-        exit 0
-      fi
-      HOST_IP="''${LOGHOST%:*}"
-      HOST_PORT="''${LOGHOST##*:}"
-
-      DEV=$(ip -4 route get "$HOST_IP" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev") {print $(i+1); exit}}')
-      if [ -z "$DEV" ]; then
-        DEV=$(ip -4 route show default | awk '{print $5; exit}')
-      fi
-      if [ -z "$DEV" ]; then
-        exit 0
-      fi
-      LOCAL_IP=$(ip -4 -o addr show dev "$DEV" | awk '{split($4,a,"/"); print a[1]; exit}')
-      ping -c 1 -W 2 "$HOST_IP" >/dev/null 2>&1 || true
-      GW_IP=$(ip -4 route get "$HOST_IP" | awk '{for(i=1;i<=NF;i++) if($i=="via") {print $(i+1); exit}}')
-      TARGET_L2="''${GW_IP:-$HOST_IP}"
-      ping -c 1 -W 2 "$TARGET_L2" >/dev/null 2>&1 || true
-      REMOTE_MAC=$(ip neigh show "$TARGET_L2" dev "$DEV" | awk '{for(i=1;i<=NF;i++) if($i=="lladdr") {print $(i+1); exit}}')
-
-      mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config || true
-      mkdir -p /sys/kernel/config/netconsole/harness
-      echo 0 > /sys/kernel/config/netconsole/harness/enabled || true
-      echo "$DEV" > /sys/kernel/config/netconsole/harness/dev_name
-      echo "$LOCAL_IP" > /sys/kernel/config/netconsole/harness/local_ip
-      echo "$HOST_IP" > /sys/kernel/config/netconsole/harness/remote_ip
-      echo "$HOST_PORT" > /sys/kernel/config/netconsole/harness/remote_port
-      if [ -n "$REMOTE_MAC" ]; then
-        echo "$REMOTE_MAC" > /sys/kernel/config/netconsole/harness/remote_mac
-      fi
-      echo 1 > /sys/kernel/config/netconsole/harness/enabled || true
-      MSG="<6>imac-g3-nixos: telemetry active on $(hostname) $DEV ($LOCAL_IP -> $HOST_IP:$HOST_PORT)"
-      echo "$MSG" > /dev/kmsg || true
-      ${pkgs.bash}/bin/bash -c "echo '$MSG' > /dev/udp/$HOST_IP/$HOST_PORT" 2>/dev/null || true
-    '';
-    serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;
-    };
   };
 
   environment.defaultPackages = lib.mkForce [ ];

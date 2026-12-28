@@ -19,19 +19,19 @@ CLIENT_IP = os.environ.get("IMAC_CLIENT_IP", "169.254.73.2")
 _MAC_ENV = os.environ.get("IMAC_MAC", "").replace(":", "").replace("-", "").strip()
 CLIENT_MAC = bytes.fromhex(_MAC_ENV) if _MAC_ENV else None
 BOOT_FILE = os.environ.get("IMAC_BOOTFILE", "pmac-boot.elf")
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-TFTP_ROOT = os.environ.get("IMAC_TFTP_ROOT", os.path.join(BASE_DIR, "run", "physical", "tftp"))
-LOG_FILE = os.path.join(BASE_DIR, "run", "physical", "netboot.log")
+TFTP_ROOT = os.environ.get("IMAC_TFTP_ROOT", os.path.join(os.getcwd(), "tftp"))
+LOG_FILE = os.environ.get("IMAC_NETBOOT_LOG", "")
 
 
 def log(msg: str) -> None:
     line = f"[{time.strftime('%H:%M:%S')}] {msg}"
     print(line, flush=True)
-    try:
-        with open(LOG_FILE, "a") as f:
-            f.write(line + "\n")
-    except OSError:
-        pass
+    if LOG_FILE:
+        try:
+            with open(LOG_FILE, "a") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
 
 
 def keep_en10_ip_alive(stop_evt: threading.Event) -> None:

@@ -36,15 +36,6 @@ let
     trap 'humount >/dev/null 2>&1 || true; rm -rf "$TMPDIR"' EXIT
 
     KPARAMS=$(cat "$TOPLEVEL/kernel-params")
-    LOGHOST_ARG=""
-    for arg in $(cat /proc/cmdline 2>/dev/null || true); do
-      case "$arg" in
-        imac.loghost=*) LOGHOST_ARG="$arg" ;;
-      esac
-    done
-    if [ -n "''${IMAC_LOGHOST:-}" ]; then
-      LOGHOST_ARG="imac.loghost=''${IMAC_LOGHOST}"
-    fi
 
     cat > "$TMPDIR/BootX" <<EOF
 <CHRP-BOOT>
@@ -57,7 +48,7 @@ boot hd:''${BOOT_PART_NUM},\grub\pmac-boot.elf
 </CHRP-BOOT>
 EOF
 
-    printf '%s\n' "init=$TOPLEVEL/init $KPARAMS console=tty0 $LOGHOST_ARG" > "$TMPDIR/cmdline.txt"
+    printf '%s\n' "init=$TOPLEVEL/init $KPARAMS console=tty0" > "$TMPDIR/cmdline.txt"
 
     cat > "$TMPDIR/grub.cfg" <<EOF
 set timeout=2
@@ -65,7 +56,7 @@ set default=0
 
 menuentry "NixOS PowerPC ($TOPLEVEL)" {
   echo "Loading NixOS Linux kernel (powerpc-linux)..."
-  linux (\$root)/grub/vmlinux init=$TOPLEVEL/init $KPARAMS console=tty0 $LOGHOST_ARG
+  linux (\$root)/grub/vmlinux init=$TOPLEVEL/init $KPARAMS console=tty0
   echo "Loading NixOS initrd..."
   initrd (\$root)/grub/initrd
 }
@@ -99,7 +90,7 @@ EOF
       cat >> "$TMPDIR/grub.cfg" <<EOF
 
 menuentry "NixOS PowerPC Rollback ($PREV_TARGET)" {
-  linux (\$root)/grub/vmlinux-prev init=$PREV_TARGET/init $PREV_KPARAMS $LOGHOST_ARG
+  linux (\$root)/grub/vmlinux-prev init=$PREV_TARGET/init $PREV_KPARAMS
   initrd (\$root)/grub/initrd-prev
 }
 EOF
