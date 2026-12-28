@@ -1,6 +1,6 @@
 # NixOS for the iMac DV
 
-NixOS 25.11 and Firefox 140 ESR for 32-bit New World PowerPC Macs, tested on a 400 MHz iMac G3 DV with 512 MB of RAM. A small Open Firmware loader boots Linux 6.12 from an HFS bootstrap partition and falls back to Mac OS if a boot file is missing. Local patches fix big-endian crashes and color bugs in Linux, Firefox, and the ATI Rage 128 X11 driver. The live installer runs in RAM from Ethernet, USB, or CD-R and keeps existing Mac OS 9 and Mac OS X partitions intact.
+NixOS 25.11 and Firefox 140 ESR for PowerPC Macs, tested on a 400 MHz iMac G3 DV with 512 MB of RAM. A small Open Firmware loader boots Linux 6.12 from an HFS bootstrap partition and falls back to Mac OS if a boot file is missing. Local patches fix big-endian crashes and color bugs in Linux, Firefox, and the ATI Rage 128 X11 driver. The live installer runs in RAM from Ethernet, USB, or CD-R and keeps existing Mac OS 9 and Mac OS X partitions intact.
 
 <p>
   <img src="assets/imac-g3-firefox.jpg" width="440" alt="NixOS 25.11 and Firefox 140 ESR on a Blueberry iMac G3 DV" />
