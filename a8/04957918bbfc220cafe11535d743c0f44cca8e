@@ -1,0 +1,19 @@
+harness/fetch-artifacts.sh
+  s_5c0bf1a262b961::t_bfec05e5de58bc 29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a804957918bbfc220cafe11535d743c0f44cca8e",
+  "prompts": {},
+  "sessions": {
+    "s_5c0bf1a262b961": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5453a278ffeMLjBzrbZkIRazu",
+        "model": "gemini-4-argon"
+      },
+      "human_author": "Jacob Trock <jgh@geocrypt.me>"
+    }
+  }
+}
