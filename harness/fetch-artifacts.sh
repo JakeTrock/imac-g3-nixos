@@ -26,7 +26,7 @@ done
 for f in live-store.squashfs target-store.tar.zst registration toplevel; do
   cp "$ROOT/artifacts/$TAG/$f" "$OUT_DIR/http/$f"
 done
-zstd -d -f "$ROOT/artifacts/$TAG/installer-boot.img.zst" -o "$OUT_DIR/installer-boot.img"
+gzip -dc "$ROOT/artifacts/$TAG/installer-boot.img.gz" > "$OUT_DIR/installer-boot.img"
 cp "$SSH_KEY.pub" "$OUT_DIR/http/authorized_keys"
 
 echo "[fetch-artifacts] Ready in $OUT_DIR!"
