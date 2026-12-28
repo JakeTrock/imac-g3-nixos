@@ -1,0 +1,21 @@
+harness/http-proxy.py
+  s_7f3dc0f34aab60::t_dddf4b5a56b4c3 1-126
+patches/firefox-140-ppc32-rust-atomics.patch
+  s_7f3dc0f34aab60::t_e82df9907703e3 1-175
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cbc585168d687a507128b050c19065720980f05a",
+  "prompts": {},
+  "sessions": {
+    "s_7f3dc0f34aab60": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d778ea97cffeix32LxEY35B6a4",
+        "model": "gemini-4-carbon"
+      },
+      "human_author": "Jacob Trock <jgh@geocrypt.me>"
+    }
+  }
+}
