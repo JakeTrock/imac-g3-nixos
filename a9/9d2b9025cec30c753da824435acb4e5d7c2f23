@@ -1,0 +1,39 @@
+CONTRIBUTING.md
+  s_5c0bf1a262b961::t_637ef0fee170f1 1-75
+.gitignore
+  s_5c0bf1a262b961::t_153fc1623b8fbc 7-9
+flake.nix
+  s_5c0bf1a262b961::t_f8d1e349336790 2
+  s_5c0bf1a262b961::t_0316e6fb2edc8d 628-629
+  s_5c0bf1a262b961::t_4744693c04b1ca 496,503
+  s_5c0bf1a262b961::t_28b9e1cba70ce6 586
+  s_5c0bf1a262b961::t_a48831fe09fb7b 535,541,543
+install/netboot-server.py
+  s_5c0bf1a262b961::t_4cd8a9d4bb0477 22-34,40,57,95,99
+modules/imac-g3-hardware.nix
+  s_5c0bf1a262b961::t_3196891d6c427b 7-8
+  s_5c0bf1a262b961::t_417fe8d235c072 279
+modules/apple-bootstrap.nix
+  s_5c0bf1a262b961::t_9ea6b8211aecc5 51,59
+  s_5c0bf1a262b961::t_cbf2c16fb09d47 93
+README.md
+  s_5c0bf1a262b961::t_752c0392b5bec2 3,5-9,11,13-20,22,25-37,40,42,44,47,49-53,55-56,58-60,62,64-66,68,70,72,74-77,80,82-85,87,89,91
+install/install-dualboot.sh
+  s_5c0bf1a262b961::t_a116af3361a5af 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a99d2b9025cec30c753da824435acb4e5d7c2f23",
+  "prompts": {},
+  "sessions": {
+    "s_5c0bf1a262b961": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5453a278ffeMLjBzrbZkIRazu",
+        "model": "gemini-4-argon"
+      },
+      "human_author": "Jacob Trock <jgh@geocrypt.me>"
+    }
+  }
+}
