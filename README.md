@@ -1,4 +1,4 @@
-# imac-g3-nixos
+# nixos for the iMac DV
 
 This repository cross-compiles and installs NixOS 25.11 (`powerpc-unknown-linux-gnu`, Linux 6.12.93) with Firefox 140 ESR, IceWM, and ATI Rage 128 EXA 2D acceleration on New World 32-bit PowerPC Macs such as the 400 MHz slot-loading iMac G3 DV (`PowerMac2,1`). It ships a freestanding 11 KB IEEE-1275 Open Firmware bootloader (`modules/pmac-boot.c`) that loads Linux directly from a 128 MiB HFS `Apple_Bootstrap` partition and automatically falls back to Mac OS if any boot file is missing. Included patches fix 32-bit big-endian bugs across Linux `prom_init.c`, Gecko layout, SpiderMonkey's Nunbox garbage collector, Skia/SWGL X11 byte order, and the `xf86-video-r128` hardware DAC palette while tuning `libxul.so` (`-mcpu=750`, ThinLTO) and LZO `zram` for 512 MB of PC100 SDRAM. The live installer boots into RAM over Open Firmware Ethernet, USB, or CD-R and installs alongside existing Mac OS 9 and Mac OS X partitions without overwriting them.
 
