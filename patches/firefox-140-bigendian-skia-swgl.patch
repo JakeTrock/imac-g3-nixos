@@ -1,0 +1,449 @@
+--- a/gfx/2d/Types.h
++++ b/gfx/2d/Types.h
+@@ -104,15 +104,8 @@
+ // The following values are endian-independent synonyms. The _UINT32 suffix
+ // indicates that the name reflects the layout when viewed as a uint32_t
+ // value.
+-#if MOZ_LITTLE_ENDIAN()
+   A8R8G8B8_UINT32 = B8G8R8A8,  // 0xAARRGGBB
+   X8R8G8B8_UINT32 = B8G8R8X8,  // 0x00RRGGBB
+-#elif MOZ_BIG_ENDIAN()
+-  A8R8G8B8_UINT32 = A8R8G8B8,  // 0xAARRGGBB
+-  X8R8G8B8_UINT32 = X8R8G8B8,  // 0x00RRGGBB
+-#else
+-#  error "bad endianness"
+-#endif
+ 
+   // The following values are OS and endian-independent synonyms.
+   //
+@@ -256,11 +249,18 @@
+ #  error "bad endianness"
+ #endif
+ 
+-  // The following values are endian-independent for A8R8G8B8_UINT32.
++  // Shifts to access B8G8R8A8 memory-order pixels when loaded as native uint32_t.
++#if MOZ_LITTLE_ENDIAN()
+   A8R8G8B8_UINT32_B = 0,
+   A8R8G8B8_UINT32_G = 8,
+   A8R8G8B8_UINT32_R = 16,
+   A8R8G8B8_UINT32_A = 24,
++#elif MOZ_BIG_ENDIAN()
++  A8R8G8B8_UINT32_B = 24,
++  A8R8G8B8_UINT32_G = 16,
++  A8R8G8B8_UINT32_R = 8,
++  A8R8G8B8_UINT32_A = 0,
++#endif
+ 
+   // The following values are OS and endian-independent.
+   //
+--- a/gfx/skia/skia/src/core/SkBlitRow_D32.cpp
++++ b/gfx/skia/skia/src/core/SkBlitRow_D32.cpp
+@@ -554,7 +554,7 @@
+ void SkBlitRow::Color32(SkPMColor dst[], int count, SkPMColor color) {
+     switch (SkGetPackedA32(color)) {
+         case   0: /* Nothing to do */                  return;
+-        case 255: SkOpts::memset32(dst, color, count); return;
++        case 255: SkOpts::memset32(dst, BE_CONVERT(color), count); return;
+     }
+     return SkOpts::blit_row_color32(dst, count, color);
+ }
+--- a/gfx/skia/skia/src/core/SkBlitter_ARGB32.cpp
++++ b/gfx/skia/skia/src/core/SkBlitter_ARGB32.cpp
+@@ -1361,7 +1361,7 @@
+         srcA = SkAlpha255To256(srcA);
+ 
+         for (int i = 0; i < width; i++) {
+-            dst[i] = blend_lcd16(srcA, srcR, srcG, srcB, dst[i], mask[i]);
++            dst[i] = BE_CONVERT(blend_lcd16(srcA, srcR, srcG, srcB, BE_CONVERT(dst[i]), mask[i]));
+         }
+     }
+ 
+@@ -1373,7 +1373,7 @@
+         int srcB = SkColorGetB(src);
+ 
+         for (int i = 0; i < width; i++) {
+-            dst[i] = blend_lcd16_opaque(srcR, srcG, srcB, dst[i], mask[i], opaqueDst);
++            dst[i] = BE_CONVERT(blend_lcd16_opaque(srcR, srcG, srcB, BE_CONVERT(dst[i]), mask[i], opaqueDst));
+         }
+     }
+ 
+@@ -1495,17 +1495,17 @@
+     uint32_t* device = fDevice.writable_addr32(x, y);
+     SkDEBUGCODE((void)fDevice.writable_addr32(x + 1, y);)
+ 
+-    device[0] = SkBlendARGB32(fPMColor, device[0], a0);
+-    device[1] = SkBlendARGB32(fPMColor, device[1], a1);
++    device[0] = BE_CONVERT(SkBlendARGB32(fPMColor, BE_CONVERT(device[0]), a0));
++    device[1] = BE_CONVERT(SkBlendARGB32(fPMColor, BE_CONVERT(device[1]), a1));
+ }
+ 
+ void SkARGB32_Blitter::blitAntiV2(int x, int y, U8CPU a0, U8CPU a1) {
+     uint32_t* device = fDevice.writable_addr32(x, y);
+     SkDEBUGCODE((void)fDevice.writable_addr32(x, y + 1);)
+ 
+-    device[0] = SkBlendARGB32(fPMColor, device[0], a0);
++    device[0] = BE_CONVERT(SkBlendARGB32(fPMColor, BE_CONVERT(device[0]), a0));
+     device = (uint32_t*)((char*)device + fDevice.rowBytes());
+-    device[0] = SkBlendARGB32(fPMColor, device[0], a1);
++    device[0] = BE_CONVERT(SkBlendARGB32(fPMColor, BE_CONVERT(device[0]), a1));
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////////////
+@@ -1524,7 +1524,7 @@
+ 
+ #define SK_BLITBWMASK_NAME                  SkARGB32_BlitBW
+ #define SK_BLITBWMASK_ARGS                  , SkPMColor color
+-#define SK_BLITBWMASK_BLIT8(mask, dst)      solid_8_pixels(mask, dst, color)
++#define SK_BLITBWMASK_BLIT8(mask, dst)      solid_8_pixels(mask, dst, BE_CONVERT(color))
+ #define SK_BLITBWMASK_GETADDR               writable_addr32
+ #define SK_BLITBWMASK_DEVTYPE               uint32_t
+ #include "src/core/SkBlitBWMaskTemplate.h"
+@@ -1543,7 +1543,7 @@
+ 
+ #define SK_BLITBWMASK_NAME                  SkARGB32_BlendBW
+ #define SK_BLITBWMASK_ARGS                  , uint32_t sc, unsigned dst_scale
+-#define SK_BLITBWMASK_BLIT8(mask, dst)      blend_8_pixels(mask, dst, sc, dst_scale)
++#define SK_BLITBWMASK_BLIT8(mask, dst)      blend_8_pixels(mask, dst, BE_CONVERT(sc), dst_scale)
+ #define SK_BLITBWMASK_GETADDR               writable_addr32
+ #define SK_BLITBWMASK_DEVTYPE               uint32_t
+ #include "src/core/SkBlitBWMaskTemplate.h"
+@@ -1608,7 +1608,7 @@
+         }
+         SkAlpha aa = antialias[0];
+         if (aa == 255) {
+-            SkOpts::memset32(device, fPMColor, count);
++            SkOpts::memset32(device, BE_CONVERT(fPMColor), count);
+         } else if (aa > 0) {
+             SkPMColor sc = SkAlphaMulQ(fPMColor, SkAlpha255To256(aa));
+             SkBlitRow::Color32(device, count, sc);
+@@ -1623,17 +1623,17 @@
+     uint32_t* device = fDevice.writable_addr32(x, y);
+     SkDEBUGCODE((void)fDevice.writable_addr32(x + 1, y);)
+ 
+-    device[0] = SkFastFourByteInterp(fPMColor, device[0], a0);
+-    device[1] = SkFastFourByteInterp(fPMColor, device[1], a1);
++    device[0] = BE_CONVERT(SkFastFourByteInterp(fPMColor, BE_CONVERT(device[0]), a0));
++    device[1] = BE_CONVERT(SkFastFourByteInterp(fPMColor, BE_CONVERT(device[1]), a1));
+ }
+ 
+ void SkARGB32_Opaque_Blitter::blitAntiV2(int x, int y, U8CPU a0, U8CPU a1) {
+     uint32_t* device = fDevice.writable_addr32(x, y);
+     SkDEBUGCODE((void)fDevice.writable_addr32(x, y + 1);)
+ 
+-    device[0] = SkFastFourByteInterp(fPMColor, device[0], a0);
++    device[0] = BE_CONVERT(SkFastFourByteInterp(fPMColor, BE_CONVERT(device[0]), a0));
+     device = (uint32_t*)((char*)device + fDevice.rowBytes());
+-    device[0] = SkFastFourByteInterp(fPMColor, device[0], a1);
++    device[0] = BE_CONVERT(SkFastFourByteInterp(fPMColor, BE_CONVERT(device[0]), a1));
+ }
+ 
+ ///////////////////////////////////////////////////////////////////////////////
+@@ -1653,7 +1653,7 @@
+     const unsigned dst_scale = SkAlpha255To256(255 - SkGetPackedA32(color));
+     const size_t rowBytes = fDevice.rowBytes();
+     while (--height >= 0) {
+-        device[0] = color + SkAlphaMulQ(device[0], dst_scale);
++        device[0] = BE_CONVERT(color + SkAlphaMulQ(BE_CONVERT(device[0]), dst_scale));
+         device = (uint32_t*)((char*)device + rowBytes);
+     }
+ }
+@@ -1669,7 +1669,7 @@
+     const size_t rowBytes = fDevice.rowBytes();
+ 
+     if (SkGetPackedA32(fPMColor) == 0xFF) {
+-        SkOpts::rect_memset32(device, fPMColor, width, rowBytes, height);
++        SkOpts::rect_memset32(device, BE_CONVERT(fPMColor), width, rowBytes, height);
+     } else {
+         while (height --> 0) {
+             SkBlitRow::Color32(device, width, fPMColor);
+@@ -1698,14 +1698,14 @@
+         unsigned aa = antialias[0];
+         if (aa) {
+             if (aa == 255) {
+-                SkOpts::memset32(device, kBlack, count);
++                SkOpts::memset32(device, BE_CONVERT(kBlack), count);
+             } else {
+                 const SkPMColor src = aa << SK_A32_SHIFT;
+                 const unsigned dst_scale = SkAlpha255To256(255 - aa);
+                 int n = count;
+                 do {
+                     --n;
+-                    device[n] = src + SkAlphaMulQ(device[n], dst_scale);
++                    device[n] = BE_CONVERT(src + SkAlphaMulQ(BE_CONVERT(device[n]), dst_scale));
+                 } while (n > 0);
+             }
+         }
+@@ -1719,17 +1719,17 @@
+     uint32_t* device = fDevice.writable_addr32(x, y);
+     SkDEBUGCODE((void)fDevice.writable_addr32(x + 1, y);)
+ 
+-    device[0] = (a0 << SK_A32_SHIFT) + SkAlphaMulQ(device[0], 256 - a0);
+-    device[1] = (a1 << SK_A32_SHIFT) + SkAlphaMulQ(device[1], 256 - a1);
++    device[0] = BE_CONVERT((a0 << SK_A32_SHIFT) + SkAlphaMulQ(BE_CONVERT(device[0]), 256 - a0));
++    device[1] = BE_CONVERT((a1 << SK_A32_SHIFT) + SkAlphaMulQ(BE_CONVERT(device[1]), 256 - a1));
+ }
+ 
+ void SkARGB32_Black_Blitter::blitAntiV2(int x, int y, U8CPU a0, U8CPU a1) {
+     uint32_t* device = fDevice.writable_addr32(x, y);
+     SkDEBUGCODE((void)fDevice.writable_addr32(x, y + 1);)
+ 
+-    device[0] = (a0 << SK_A32_SHIFT) + SkAlphaMulQ(device[0], 256 - a0);
++    device[0] = BE_CONVERT((a0 << SK_A32_SHIFT) + SkAlphaMulQ(BE_CONVERT(device[0]), 256 - a0));
+     device = (uint32_t*)((char*)device + fDevice.rowBytes());
+-    device[0] = (a1 << SK_A32_SHIFT) + SkAlphaMulQ(device[0], 256 - a1);
++    device[0] = BE_CONVERT((a1 << SK_A32_SHIFT) + SkAlphaMulQ(BE_CONVERT(device[0]), 256 - a1));
+ }
+ 
+ ///////////////////////////////////////////////////////////////////////////////
+--- a/gfx/skia/skia/src/core/SkColorData.h
++++ b/gfx/skia/skia/src/core/SkColorData.h
+@@ -17,6 +17,14 @@
+ #include "src/core/SkColorPriv.h"
+ 
+ #include <cstdint>
++
++#ifdef SK_CPU_BENDIAN
++#define BE_CONVERT(c) \
++    ((((c) & 0xff) << 24) | (((c) & 0xff00) << 8) | \
++     (((c) & 0xff0000) >> 8) | (((c) & 0xff000000) >> 24))
++#else
++#define BE_CONVERT(c) (c)
++#endif
+ 
+ ////////////////////////////////////////////////////////////////////////////////////////////
+ // Convert a 16bit pixel to a 32bit pixel
+--- a/gfx/skia/skia/src/core/SkRasterPipelineBlitter.cpp
++++ b/gfx/skia/skia/src/core/SkRasterPipelineBlitter.cpp
+@@ -410,6 +410,11 @@
+         blitter->appendStore(&p);
+         p.run(0,0,1,1);
+ 
++#ifdef SK_CPU_BENDIAN
++        blitter->fMemsetColor >>= 8 * (sizeof(blitter->fMemsetColor) -
++                                       dst.info().bytesPerPixel());
++#endif
++
+         switch (blitter->fDst.shiftPerPixel()) {
+             case 0: blitter->fMemset2D = [](SkPixmap* dst, int x,int y, int w,int h, uint64_t c) {
+                 void* p = dst->writable_addr(x,y);
+--- a/gfx/skia/skia/src/opts/SkBlitMask_opts.h
++++ b/gfx/skia/skia/src/opts/SkBlitMask_opts.h
+@@ -10,6 +10,7 @@
+ 
+ #include "include/private/base/SkFeatures.h"
+ #include "src/core/Sk4px.h"
++#include "src/core/SkColorData.h"
+ 
+ #if defined(SK_ARM_HAS_NEON)
+     #include <arm_neon.h>
+@@ -351,7 +352,7 @@
+     static void blit_mask_d32_a8_general(SkPMColor* dst, size_t dstRB,
+                                          const SkAlpha* mask, size_t maskRB,
+                                          SkColor color, int w, int h) {
+-        auto s = Sk4px::DupPMColor(SkPreMultiplyColor(color));
++        auto s = Sk4px::DupPMColor(BE_CONVERT(SkPreMultiplyColor(color)));
+         auto fn = [&](const Sk4px& d, const Sk4px& aa) {
+             //  = (s + d(1-sa))aa + d(1-aa)
+             //  = s*aa + d(1-sa*aa)
+@@ -371,7 +372,7 @@
+                                         const SkAlpha* mask, size_t maskRB,
+                                         SkColor color, int w, int h) {
+         SkASSERT(SkColorGetA(color) == 0xFF);
+-        auto s = Sk4px::DupPMColor(SkPreMultiplyColor(color));
++        auto s = Sk4px::DupPMColor(BE_CONVERT(SkPreMultiplyColor(color)));
+         auto fn = [&](const Sk4px& d, const Sk4px& aa) {
+             //  = (s + d(1-sa))aa + d(1-aa)
+             //  = s*aa + d(1-sa*aa)
+--- a/gfx/skia/skia/src/opts/SkBlitRow_opts.h
++++ b/gfx/skia/skia/src/opts/SkBlitRow_opts.h
+@@ -258,7 +258,7 @@
+         // to color to get the result.
+         U8 s = sk_bit_cast<U8>(src),
+            a = U8(invA);
+-        U16 c = skvx::cast<uint16_t>(sk_bit_cast<U8>(U32(color))),
++        U16 c = skvx::cast<uint16_t>(sk_bit_cast<U8>(U32(BE_CONVERT(color)))),
+             r = (mull(s,a) >> 8) + c;
+         return sk_bit_cast<U32>(skvx::cast<uint8_t>(r));
+     };
+--- a/gfx/skia/skia/src/opts/SkRasterPipeline_opts.h
++++ b/gfx/skia/skia/src/opts/SkRasterPipeline_opts.h
+@@ -1760,7 +1760,17 @@
+     *b = cast(wide & (15<< 4)) * (1.0f / (15<< 4));
+     *a = cast(wide & (15<< 0)) * (1.0f / (15<< 0));
+ }
++template <typename V>
++SI V swap_8888_bytes(V v) {
++#ifdef SK_CPU_BENDIAN
++    return (v >> 24) | ((v >> 8) & 0x0000ff00) | ((v << 8) & 0x00ff0000) | (v << 24);
++#else
++    return v;
++#endif
++}
++
+ SI void from_8888(U32 _8888, F* r, F* g, F* b, F* a) {
++    _8888 = swap_8888_bytes(_8888);
+     *r = cast((_8888      ) & 0xff) * (1/255.0f);
+     *g = cast((_8888 >>  8) & 0xff) * (1/255.0f);
+     *b = cast((_8888 >> 16) & 0xff) * (1/255.0f);
+@@ -2350,7 +2360,7 @@
+ HIGHP_STAGE(srcover_rgba_8888, const SkRasterPipelineContexts::MemoryCtx* ctx) {
+     auto ptr = ptr_at_xy<uint32_t>(ctx, dx,dy);
+ 
+-    U32 dst = load<U32>(ptr);
++    U32 dst = swap_8888_bytes(load<U32>(ptr));
+     dr = cast((dst      ) & 0xff);
+     dg = cast((dst >>  8) & 0xff);
+     db = cast((dst >> 16) & 0xff);
+@@ -2369,7 +2379,7 @@
+         | to_unorm(g, /*scale=*/1, /*bias=*/0.f, /*maxI=*/255) <<  8
+         | to_unorm(b, /*scale=*/1, /*bias=*/0.f, /*maxI=*/255) << 16
+         | to_unorm(a, /*scale=*/1, /*bias=*/0.f, /*maxI=*/255) << 24;
+-    store(ptr, dst);
++    store(ptr, swap_8888_bytes(dst));
+ }
+ 
+ SI F clamp_01_(F v) { return min(max(0.0f, v), 1.0f); }
+@@ -2914,7 +2924,7 @@
+            | to_unorm(g, 255) <<  8
+            | to_unorm(b, 255) << 16
+            | to_unorm(a, 255) << 24;
+-    store(ptr, px);
++    store(ptr, swap_8888_bytes(px));
+ }
+ 
+ HIGHP_STAGE(load_rg88, const SkRasterPipelineContexts::MemoryCtx* ctx) {
+@@ -5929,6 +5939,7 @@
+ // ~~~~~~ 32-bit memory loads and stores ~~~~~~ //
+ 
+ SI void from_8888(U32 rgba, U16* r, U16* g, U16* b, U16* a) {
++    rgba = swap_8888_bytes(rgba);
+ #if defined(SKRP_CPU_SKX)
+     rgba = (U32)_mm512_permutexvar_epi64(_mm512_setr_epi64(0,1,4,5,2,3,6,7), (__m512i)rgba);
+     auto cast_U16 = [](U32 v) -> U16 {
+@@ -6037,8 +6048,8 @@
+     }};
+     vst4_u8((uint8_t*)(ptr), rgba);
+ #else
+-    store(ptr, cast<U32>(r | (g<<8)) <<  0
+-             | cast<U32>(b | (a<<8)) << 16);
++    store(ptr, swap_8888_bytes(cast<U32>(r | (g<<8)) <<  0
++                              | cast<U32>(b | (a<<8)) << 16));
+ #endif
+ #endif
+ }
+--- a/gfx/webrender_bindings/RenderCompositorSWGL.cpp
++++ b/gfx/webrender_bindings/RenderCompositorSWGL.cpp
+@@ -7,6 +7,8 @@
+ #include "RenderCompositorSWGL.h"
+ 
+ #include "mozilla/gfx/Logging.h"
++#include "mozilla/gfx/Swizzle.h"
++#include "mozilla/EndianUtils.h"
+ #include "mozilla/widget/CompositorWidget.h"
+ 
+ #ifdef MOZ_WIDGET_GTK
+@@ -214,6 +216,23 @@
+   wr_swgl_init_default_framebuffer(mContext, 0, 0, 0, 0, 0, nullptr);
+   // If we have a draw target at this point, mapping must have succeeded.
+   MOZ_ASSERT(mMappedData != nullptr);
++#if MOZ_BIG_ENDIAN()
++  if (aDirty) {
++    LayoutDeviceIntRect bufferBounds = mDirtyRegion.GetBounds();
++    if (!mSurface && mDT->GetSize() != bufferBounds.Size().ToUnknownSize()) {
++      bufferBounds.ExpandToEnclose(LayoutDeviceIntPoint(0, 0));
++    }
++    for (auto iter = mDirtyRegion.RectIter(); !iter.Done(); iter.Next()) {
++      gfx::IntRect rect =
++          (iter.Get() - bufferBounds.TopLeft()).ToUnknownRect();
++      uint8_t* data =
++          mMappedData + rect.y * size_t(mMappedStride) + rect.x * 4;
++      gfx::SwizzleData(data, mMappedStride, gfx::SurfaceFormat::B8G8R8A8,
++                       data, mMappedStride, gfx::SurfaceFormat::A8R8G8B8,
++                       rect.Size());
++    }
++  }
++#endif
+   if (mSurface) {
+     // If we're using a data surface, unmap it and draw it to the DT if there
+     // are any supplied dirty rects.
+--- a/layout/base/FrameProperties.h
++++ b/layout/base/FrameProperties.h
+@@ -8,6 +8,7 @@
+ #define FRAMEPROPERTIES_H_
+ 
+ #include "mozilla/DebugOnly.h"
++#include "mozilla/EndianUtils.h"
+ #include "mozilla/MemoryReporting.h"
+ #include "mozilla/Unused.h"
+ #include "nsTArray.h"
+@@ -293,13 +294,25 @@
+ 
+     static uint64_t ToInternalValue(PropertyType<T> aValue) {
+       uint64_t v = 0;
++#if MOZ_BIG_ENDIAN()
++      memcpy(reinterpret_cast<char*>(&v) + (sizeof(uint64_t) - sizeof(aValue)),
++             &aValue, sizeof(aValue));
++#else
+       memcpy(&v, &aValue, sizeof(aValue));
++#endif
+       return v;
+     }
+ 
+     static PropertyType<T> FromInternalValue(uint64_t aInternalValue) {
+       PropertyType<T> value;
++#if MOZ_BIG_ENDIAN()
++      memcpy(&value,
++             reinterpret_cast<const char*>(&aInternalValue) +
++                 (sizeof(uint64_t) - sizeof(value)),
++             sizeof(value));
++#else
+       memcpy(&value, &aInternalValue, sizeof(value));
++#endif
+       return value;
+     }
+   };
+--- a/js/src/vm/NativeObject.h
++++ b/js/src/vm/NativeObject.h
+@@ -9,6 +9,7 @@
+ 
+ #include "mozilla/Assertions.h"
+ #include "mozilla/Attributes.h"
++#include "mozilla/EndianUtils.h"
+ #include "mozilla/Maybe.h"
+ 
+ #include <algorithm>
+@@ -1363,6 +1364,9 @@
+     MOZ_ASSERT(slotIsFixed(slot));
+     MOZ_ASSERT(getReservedSlot(slot).isDouble());
+     void* addr = &getFixedSlotRef(slot);
++#if defined(JS_NUNBOX32) && MOZ_BIG_ENDIAN()
++    addr = static_cast<char*>(addr) + sizeof(uint32_t);
++#endif
+     return reinterpret_cast<T**>(addr);
+   }
+ 
+--- a/js/src/jit/none/Architecture-none.h
++++ b/js/src/jit/none/Architecture-none.h
+@@ -7,6 +7,8 @@
+ #ifndef jit_none_Architecture_none_h
+ #define jit_none_Architecture_none_h
+ 
++#include "mozilla/EndianUtils.h"
++
+ // JitSpewer.h is included through MacroAssembler implementations for other
+ // platforms, so include it here to avoid inadvertent build bustage.
+ #include "jit/JitSpewer.h"
+@@ -161,8 +163,13 @@
+ static const uint32_t JumpImmediateRange = INT32_MAX;
+ 
+ #ifdef JS_NUNBOX32
++#  if MOZ_BIG_ENDIAN()
++static const int32_t NUNBOX32_TYPE_OFFSET = 0;
++static const int32_t NUNBOX32_PAYLOAD_OFFSET = 4;
++#  else
+ static const int32_t NUNBOX32_TYPE_OFFSET = 4;
+ static const int32_t NUNBOX32_PAYLOAD_OFFSET = 0;
++#  endif
+ #endif
+ 
+ }  // namespace jit

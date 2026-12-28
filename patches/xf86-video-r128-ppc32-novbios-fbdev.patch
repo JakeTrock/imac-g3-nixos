@@ -1,0 +1,195 @@
+--- a/src/r128_output.c
++++ b/src/r128_output.c
+@@ -50,6 +50,7 @@
+ #include "X11/extensions/dpms.h"
+ #endif
+ 
++#include "fbdevhw.h"
+ #include "r128.h"
+ #include "r128_probe.h"
+ #include "r128_reg.h"
+@@ -361,6 +362,9 @@
+      * to handle the non-DDC case. */
+     if (r128_output->MonType == MT_UNKNOWN)
+         r128_output->MonType = R128DisplayDDCConnected(output);
++    if ((r128_output->MonType == MT_NONE || r128_output->MonType == MT_UNKNOWN) &&
++        R128PTR(pScrn)->FBDev && r128_output->type == OUTPUT_VGA)
++        r128_output->MonType = MT_CRT;
+ }
+ 
+ DisplayModePtr R128ProbeOutputModes(xf86OutputPtr output)
+@@ -382,6 +386,13 @@
+      * If the X server has to guess modes, the list it comes up with includes
+      * high resolutions.
+      */
++    if (!modes && R128PTR(pScrn)->FBDev) {
++        DisplayModePtr builtin = fbdevHWGetBuildinMode(pScrn);
++        if (builtin) {
++            modes = xf86DuplicateMode(builtin);
++            modes->type |= M_T_PREFERRED | M_T_DRIVER;
++        }
++    }
+     if (!modes)
+         modes = xf86GetDefaultModes();
+ 
+@@ -483,6 +494,7 @@
+         } else {
+             otypes[0] = OUTPUT_VGA;
+         }
++        return;
+     }
+ 
+     bios_header = R128_BIOS16(0x48);
+--- a/src/r128_exa.c
++++ b/src/r128_exa.c
+@@ -392,7 +392,45 @@
+ }
+ 
+ #endif
++
+ 
++static Bool
++R128UploadToScreen(PixmapPtr pDst, int x, int y, int w, int h, char *src, int src_pitch)
++{
++    ScrnInfoPtr pScrn = xf86ScreenToScrn(pDst->drawable.pScreen);
++    R128InfoPtr info = R128PTR(pScrn);
++    int cpp = pDst->drawable.bitsPerPixel / 8;
++    int dst_pitch = exaGetPixmapPitch(pDst);
++    uint8_t *dst = info->ExaDriver->memoryBase + exaGetPixmapOffset(pDst) + y * dst_pitch + x * cpp;
++    size_t row_bytes = (size_t)w * cpp;
++
++    R128WaitForIdle(pScrn);
++
++    for (int row = 0; row < h; row++) {
++        const uint8_t *s_row = (const uint8_t *)src + row * src_pitch;
++        uint8_t *d_row = dst + row * dst_pitch;
++        size_t rem = row_bytes;
++        if ((((uintptr_t)s_row | (uintptr_t)d_row) & 7) == 0) {
++            const double *sd = (const double *)s_row;
++            volatile double *dd = (volatile double *)d_row;
++            while (rem >= 32) {
++                double a = sd[0], b = sd[1], c = sd[2], d = sd[3];
++                dd[0] = a; dd[1] = b; dd[2] = c; dd[3] = d;
++                sd += 4; dd += 4; rem -= 32;
++            }
++            while (rem >= 8) {
++                *dd++ = *sd++;
++                rem -= 8;
++            }
++            s_row = (const uint8_t *)sd;
++            d_row = (uint8_t *)dd;
++        }
++        if (rem)
++            memcpy(d_row, s_row, rem);
++    }
++    return TRUE;
++}
++
+ Bool
+ R128EXAInit(ScreenPtr pScreen, int total)
+ {
+@@ -466,6 +504,7 @@
+ 	 * file so I can't implement compositing without DRI.
+ 	 */
+ 
++	info->ExaDriver->UploadToScreen = R128UploadToScreen;
+ 	info->ExaDriver->WaitMarker = R128Sync;
+     }
+ 
+--- a/src/r128_crtc.c
++++ b/src/r128_crtc.c
+@@ -1075,6 +1075,7 @@ static const xf86CrtcFuncsRec r128_crtc_funcs = {
+ 
+ Bool R128AllocateControllers(ScrnInfoPtr pScrn)
+ {
++    int i;
+     R128EntPtr pR128Ent = R128EntPriv(pScrn);
+ 
+     if (pR128Ent->Controller[0])
+@@ -1090,6 +1091,11 @@ Bool R128AllocateControllers(ScrnInfoPtr pScrn)
+ 
+     pR128Ent->pCrtc[0]->driver_private = pR128Ent->Controller[0];
+     pR128Ent->Controller[0]->crtc_id = 0;
++    for (i = 0; i < 256; i++) {
++        pR128Ent->Controller[0]->lut_r[i] = i;
++        pR128Ent->Controller[0]->lut_g[i] = i;
++        pR128Ent->Controller[0]->lut_b[i] = i;
++    }
+ 
+     if (!pR128Ent->HasCRTC2)
+         return TRUE;
+@@ -1106,6 +1112,11 @@ Bool R128AllocateControllers(ScrnInfoPtr pScrn)
+ 
+     pR128Ent->pCrtc[1]->driver_private = pR128Ent->Controller[1];
+     pR128Ent->Controller[1]->crtc_id = 1;
++    for (i = 0; i < 256; i++) {
++        pR128Ent->Controller[1]->lut_r[i] = i;
++        pR128Ent->Controller[1]->lut_g[i] = i;
++        pR128Ent->Controller[1]->lut_b[i] = i;
++    }
+ 
+     return TRUE;
+ }
+--- a/src/r128_driver.c
++++ b/src/r128_driver.c
+@@ -1688,6 +1688,15 @@ static void R128LoadPalette(ScrnInfoPtr pScrn, int numColors,
+     }
+ }
+ 
++static void R128FBDevLoadPalette(ScrnInfoPtr pScrn, int numColors,
++                                 int *indices, LOCO *colors, VisualPtr pVisual)
++{
++    void (*fbLoad)(ScrnInfoPtr, int, int *, LOCO *, VisualPtr) = fbdevHWLoadPaletteWeak();
++    if (fbLoad)
++        fbLoad(pScrn, numColors, indices, colors, pVisual);
++    R128LoadPalette(pScrn, numColors, indices, colors, pVisual);
++}
++
+ static void
+ R128BlockHandler(BLOCKHANDLER_ARGS_DECL)
+ {
+@@ -2077,7 +2086,18 @@ Bool R128ScreenInit(SCREEN_INIT_ARGS_DECL)
+     pScrn->pScreen = pScreen;
+ 
+     if (info->FBDev) {
++	xf86CrtcConfigPtr xf86_config = XF86_CRTC_CONFIG_PTR(pScrn);
+ 	if (!fbdevHWModeInit(pScrn, pScrn->currentMode)) return FALSE;
++	if (xf86_config->num_crtc > 0) {
++	    xf86CrtcPtr crtc = xf86_config->crtc[0];
++	    crtc->enabled = TRUE;
++	    if (pScrn->currentMode)
++		crtc->mode = *pScrn->currentMode;
++	    crtc->x = pScrn->frameX0;
++	    crtc->y = pScrn->frameY0;
++	    if (xf86_config->num_output > 0)
++		xf86_config->output[0]->crtc = crtc;
++	}
+     } else {
+ 	if (!xf86SetDesiredModes(pScrn)) return FALSE;
+     }
+@@ -2162,14 +2183,16 @@ Bool R128ScreenInit(SCREEN_INIT_ARGS_DECL)
+ 				/* Colormap setup */
+     if (!miCreateDefColormap(pScreen)) return FALSE;
+     if (!xf86HandleColormaps(pScreen, 256, info->dac6bits ? 6 : 8,
+-			     (info->FBDev ? fbdevHWLoadPaletteWeak() :
++			     (info->FBDev ? R128FBDevLoadPalette :
+ 			     R128LoadPalette), NULL,
+ 			     CMAP_PALETTED_TRUECOLOR
+ 			     | CMAP_RELOAD_ON_MODE_SWITCH
+ #if 0 /* This option messes up text mode! (eich@suse.de) */
+ 			     | CMAP_LOAD_EVEN_IF_OFFSCREEN
+ #endif
+ 			     )) return FALSE;
++    if (info->FBDev)
++	R128Unblank(pScrn);
+ 
+     return TRUE;
+ }
+@@ -2843,6 +2867,7 @@ Bool R128EnterVT(ScrnInfoPtr pScrn)
+     pScrn->vtSema = TRUE;
+     if (info->FBDev) {
+         if (!fbdevHWEnterVT(pScrn)) return FALSE;
++        R128Unblank(pScrn);
+     } else {
+         if (!xf86SetDesiredModes(pScrn)) return FALSE;
+     }

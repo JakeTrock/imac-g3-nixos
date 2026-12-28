@@ -1,0 +1,9 @@
+.DS_Store
+result
+result-*
+/artifacts/
+/firefox-140.12.0/
+/linux-6.12.93/
+/harness/ssh/
+/harness/run/
+/harness/backup-*
