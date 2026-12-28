@@ -1,10 +1,10 @@
-# Contributing & QEMU Rehearsals
+# Contributing
 
-Before testing bootloader, kernel, or partition changes on physical Open Firmware 3.x hardware, rehearse them in `qemu-system-ppc -M mac99,via=pmu -cpu G3 -m 512M`.
+Test bootloader, kernel, and installer changes in QEMU before running them on hardware.
 
-## 1. Create a Synthetic Dual-Boot Apple Partition Map Disk
+## Create a test disk
 
-Inside `imac-nix-builder` (or any Linux host with `parted`, `hfsutils`, `hfsprogs`, and `qemu-img`), create a sparse 128 GiB APM disk containing pre-existing Classic HFS and HFS+ Mac OS partitions followed by trailing `Apple_Free` space:
+Create a 128 GiB Apple Partition Map image with HFS and HFS+ partitions followed by free space:
 
 ```bash
 docker exec imac-nix-builder sh -c '
@@ -20,9 +20,9 @@ docker exec imac-nix-builder sh -c '
 '
 ```
 
-## 2. Rehearse Live Boot & Dual-Boot Installation in QEMU `mac99`
+## Test in QEMU
 
-Serve `artifacts/http` (including `authorized_keys`) on `127.0.0.1:18080`, then boot `artifacts/installer-boot.img` as a virtual CD-ROM:
+Serve `artifacts/http` (with `authorized_keys` inside) on `127.0.0.1:18080`, then boot `artifacts/installer-boot.img` as a CD-ROM:
 
 ```bash
 python3 -m http.server 18080 --bind 127.0.0.1 --directory artifacts/http &
@@ -35,14 +35,14 @@ qemu-system-ppc \
   -nic user,model=sungem,hostfwd=tcp:127.0.0.1:12222-:22
 ```
 
-From another terminal, run the installer over SSH against QEMU's user-mode gateway (`10.0.2.2:18080`):
+In another terminal, run the installer over SSH:
 
 ```bash
 ssh -p 12222 root@127.0.0.1 \
   "/etc/install-dualboot.sh --disk /dev/sda --server http://10.0.2.2:18080 && poweroff"
 ```
 
-Then cold-boot the installed NixOS `Apple_Bootstrap` partition (`hd:4,\\:tbxi` on the 2-partition synthetic disk above) with no installer media attached:
+Boot the installed disk from its bootstrap partition (`hd:4` on this test disk) without the CD:
 
 ```bash
 qemu-system-ppc \
@@ -52,11 +52,11 @@ qemu-system-ppc \
   -nic user,model=sungem,hostfwd=tcp:127.0.0.1:12222-:22
 ```
 
-*(Note: QEMU's OpenBIOS allocates small positive device-tree `phandle` values, whereas Apple's physical BootROM allocates handles at `0xff8xxxxx`—always avoid signed `<= 0` comparisons on IEEE-1275 handles.)*
+Compare Open Firmware handles against `0` and `-1`, never `<= 0`. QEMU uses small positive handles; Apple's BootROM uses `0xff8xxxxx` addresses that are negative as signed 32-bit integers.
 
-## 3. Pushing Incremental NixOS Changes Over SSH
+## Push updates over SSH
 
-To test configuration or package edits on a running VM or physical iMac without reinstalling:
+Stream a rebuilt system to a running VM or iMac without reinstalling:
 
 ```bash
 ARCH=aarch64-linux # or x86_64-linux
@@ -66,10 +66,11 @@ docker exec imac-nix-builder sh -c "nix-store --export \$(nix-store -qR '$TOP')"
   | ssh root@169.254.73.2 "zstd -dc | nix-store --import >/dev/null && nix-env -p /nix/var/nix/profiles/system --set '$TOP' && '$TOP/bin/switch-to-configuration' switch"
 ```
 
-## 4. Repository Layout
+## Files
 
-- `flake.nix` — Cross-compilation overlay (`ppc32Overlay`), `-mcpu=750` ThinLTO Firefox 140 ESR build, and `install-bundle` / `release-bundle` outputs.
-- `modules/pmac-boot.c` — Freestanding IEEE-1275 ELF32 bootloader with `\grub\fallback.txt` Mac OS recovery.
-- `modules/imac-g3-hardware.nix` — Linux 6.12.93 `pmac32` config, global `MemoryDenyWriteExecute=no` drop-in for 32-bit PowerPC BSS-PLT, 512 MiB LZO `zram`, and dual-mode NTP/HTTP clock sync.
-- `modules/desktop-browser.nix` — Xorg (`tty7`) + patched `xf86-video-r128` EXA + IceWM + Screamer ALSA + Firefox 140 ESR.
-- `patches/` — Kernel `prom_init.c` phandle fix, Firefox 140 big-endian Skia/SWGL/Gecko/SpiderMonkey Nunbox GC & 32-bit Rust atomics patches, and `xf86-video-r128` PowerMac `UseFBDev` DAC LUT + EXA patch.
+- `flake.nix` — `ppc32` cross-build, Firefox 140 ESR package, and bundle outputs.
+- `modules/pmac-boot.c` — Open Firmware bootloader with Mac OS fallback.
+- `modules/imac-g3-hardware.nix` — Linux 6.12 kernel config, `zram` swap, and clock sync.
+- `modules/desktop-browser.nix` — Xorg, IceWM, audio, and Firefox 140 ESR setup.
+- `install/` — Dual-boot installer, netboot server, and HTTP proxy.
+- `patches/` — Big-endian fixes for Linux, Firefox, and `xf86-video-r128`.
